@@ -71,7 +71,7 @@ export async function init() {
 							role='button'
 							href={
 								GM.info.script.downloadURL ??
-								'https://github.com/PlaceCharity/Charity/releases/latest/download/CharityOverlay.user.js'
+								'https://github.com/TSkoll/Charity/releases/latest/download/CharityOverlay.user.js'
 							}
 							onClick={() => outdatedPanel.hide()}
 						>
@@ -86,7 +86,7 @@ export async function init() {
 	if (await GM.getValue('checkForUpdates', true)) {
 		const response = await utils.fetch({
 			method: 'GET',
-			url: 'https://api.github.com/repos/PlaceCharity/Charity/releases/latest',
+			url: 'https://api.github.com/repos/TSkoll/Charity/releases/latest',
 		});
 		if (response.status !== 200) return;
 		const responseJSON = JSON.parse(response.responseText);

@@ -412,7 +412,7 @@ export async function init() {
 						<a href='https://discord.gg/anBdazHcrH' target='_blank'>
 							<img src={discordIconResource}></img>
 						</a>
-						<a href='https://github.com/PlaceCharity/Charity' target='_blank'>
+						<a href='https://github.com/TSkoll/Charity' target='_blank'>
 							<img src={githubIconResource}></img>
 						</a>
 					</div>
