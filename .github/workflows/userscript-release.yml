@@ -10,10 +10,15 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: userscript-release
+  cancel-in-progress: false
+
 jobs:
   release:
     name: Userscript release
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       # Fetch repo
       - uses: actions/checkout@v5
