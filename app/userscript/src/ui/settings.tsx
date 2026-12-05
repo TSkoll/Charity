@@ -5,6 +5,7 @@ import { getPanel } from '@violentmonkey/ui';
 
 import * as canvas from '../lib/canvas';
 import * as contact from '../ui/contact';
+import * as palette from '../lib/palette';
 import * as resources from '../lib/resources';
 import * as template from '../lib/template';
 import * as utils from '../lib/utils';
@@ -123,6 +124,7 @@ export async function init() {
 	});
 	createEffect(() => {
 		canvas.setTemplateNumbersEnabled(templateNumbers());
+		palette.setNumbersEnabled(templateNumbers());
 	});
 
 	await keybinds.init();

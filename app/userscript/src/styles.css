@@ -7,9 +7,18 @@
 }
 
 .charity-overlay {
+	@apply absolute top-0 left-0;
 	@apply w-full h-full;
 	@apply pointer-events-none;
 	@apply rendering-pixelated;
+}
+
+.charity-palette-number {
+	@apply absolute inset-0;
+	@apply flex items-center justify-center;
+	@apply text-[11px] leading-none font-sans font-bold;
+	@apply pointer-events-none select-none;
+	z-index: 1;
 }
 
 .charity-settings-icon {

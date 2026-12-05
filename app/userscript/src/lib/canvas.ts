@@ -2,6 +2,7 @@ import globalCss from '../styles.css';
 
 import { createSignal } from 'solid-js';
 
+import * as palette from './palette';
 import * as resources from './resources';
 import * as template from './template';
 import * as utils from './utils';
@@ -15,6 +16,15 @@ const canvasResizeObserver =
 
 const canvas = document.createElement('canvas');
 let ctx: CanvasRenderingContext2D;
+const numberCanvas = document.createElement('canvas');
+let numberCtx: CanvasRenderingContext2D;
+
+interface NumberCache {
+	key: string;
+	canvas: HTMLCanvasElement;
+}
+
+const numberCache = new WeakMap<template.Template, NumberCache>();
 
 let canvasBounds: DOMRect;
 let scaleFactor: number;
@@ -22,6 +32,8 @@ let renderTemplateNumbers = false;
 
 canvasContainer.classList.add('charity-overlay-container');
 canvas.classList.add('charity-overlay');
+numberCanvas.classList.add('charity-overlay');
+numberCanvas.style.display = 'none';
 
 async function findCanvases() {
 	while (document.readyState !== 'complete') {
@@ -70,22 +82,27 @@ function updateOverlayStyles() {
 	const selectedBounds = selectedCanvas.getBoundingClientRect();
 	const canvasWidth = selectedCanvas.width || 1;
 	const canvasHeight = selectedCanvas.height || 1;
-	canvasContainer.style.width = `${canvasWidth}px`;
-	canvasContainer.style.height = `${canvasHeight}px`;
+	const hasOwnTransform = computedStyle.transform !== 'none';
+
+	// If the canvas is transformed directly, keep the overlay at its native
+	// resolution and match its rendered size. Otherwise use the canvas CSS
+	// layout size so the overlay also follows transformed ancestors (pan/zoom).
+	const displayWidth = hasOwnTransform
+		? canvasWidth
+		: selectedCanvas.clientWidth || selectedBounds.width || canvasWidth;
+	const displayHeight = hasOwnTransform
+		? canvasHeight
+		: selectedCanvas.clientHeight || selectedBounds.height || canvasHeight;
+
+	canvasContainer.style.width = `${displayWidth}px`;
+	canvasContainer.style.height = `${displayHeight}px`;
 	canvasContainer.style.left =
 		computedStyle.left === 'auto' || computedStyle.left === '0px' ? '0px' : `${selectedBounds.x}px`;
 	canvasContainer.style.top =
 		computedStyle.top === 'auto' || computedStyle.top === '0px' ? '0px' : `${selectedBounds.y}px`;
 	canvasContainer.style.zIndex = computedStyle.zIndex;
 
-	// If the canvas is transformed directly, use its rendered size. Otherwise,
-	// scale to its CSS layout size. This keeps the overlay aligned when the
-	// canvas is resized by CSS or a transformed ancestor (e.g. pan/zoom).
-	const displayWidth =
-		computedStyle.transform === 'none'
-			? selectedCanvas.clientWidth || selectedBounds.width
-			: selectedBounds.width;
-	const scale = displayWidth / canvasWidth;
+	const scale = hasOwnTransform ? selectedBounds.width / canvasWidth : 1;
 	canvasContainer.style.transform = scale === 1 ? 'none' : `scale(${scale})`;
 }
 
@@ -115,6 +132,7 @@ export async function updateOverlayCanvas(dotSize = 2) {
 		canvas.style.display = '';
 	}
 	canvasContainer.appendChild(canvas);
+	canvasContainer.appendChild(numberCanvas);
 }
 
 export async function init() {
@@ -143,11 +161,16 @@ function draw() {
 
 	canvasBounds = canvas.getBoundingClientRect();
 	scaleFactor = canvasBounds.width / canvas.width;
-	const left = Math.floor((canvasBounds.x * -1) / scaleFactor) - 5;
-	const top = Math.floor((canvasBounds.y * -1) / scaleFactor) - 5;
-	const right = canvas.width - (left + Math.ceil(window.innerWidth / scaleFactor) + 10);
-	const bottom = canvas.height - (top + Math.ceil(window.innerHeight / scaleFactor) + 10);
-	canvas.style.clipPath = `inset(${top}px ${right}px ${bottom}px ${left}px)`;
+	const cssWidth = canvas.clientWidth || canvas.width;
+	const cssHeight = canvas.clientHeight || canvas.height;
+	const cssScaleFactor = canvasBounds.width / cssWidth;
+	const left = Math.floor((canvasBounds.x * -1) / cssScaleFactor) - 5;
+	const top = Math.floor((canvasBounds.y * -1) / cssScaleFactor) - 5;
+	const right = cssWidth - (left + Math.ceil(window.innerWidth / cssScaleFactor) + 10);
+	const bottom = cssHeight - (top + Math.ceil(window.innerHeight / cssScaleFactor) + 10);
+	const clipPath = `inset(${top}px ${right}px ${bottom}px ${left}px)`;
+	canvas.style.clipPath = clipPath;
+	numberCanvas.style.clipPath = clipPath;
 
 	ctx.reset();
 	ctx.globalCompositeOperation = 'destination-over';
@@ -155,8 +178,7 @@ function draw() {
 	const currentSeconds = Date.now() / 1000;
 
 	const seenList: Set<string> = new Set();
-	const templateLabels: { template: template.Template; number: number }[] = [];
-	let templateNumber = 0;
+	const drawnTemplates: template.Template[] = [];
 	const traverseQueue = template.getInitialTraverseQueue();
 	while (traverseQueue.length > 0) {
 		traverseQueue[0].tree.forEach((value, key) => {
@@ -170,11 +192,8 @@ function draw() {
 			const templateJson = template.getTemplateCache().get(traverseQueue[0].url);
 			if (templateJson && templateJson.templates) {
 				for (const template of templateJson.templates) {
-					templateNumber++;
 					try {
-						if (drawTemplate(template, currentSeconds)) {
-							templateLabels.push({ template, number: templateNumber });
-						}
+						if (drawTemplate(template, currentSeconds)) drawnTemplates.push(template);
 						updateContactInfo(template, currentSeconds);
 					} catch (e) {
 						console.error(e);
@@ -185,8 +204,15 @@ function draw() {
 		seenList.add(traverseQueue.shift().url);
 	}
 	if (renderTemplateNumbers) {
-		ctx.globalCompositeOperation = 'source-over';
-		for (const label of templateLabels) drawTemplateNumber(label.template, label.number);
+		const width = Math.max(1, Math.round(canvasContainer.clientWidth));
+		const height = Math.max(1, Math.round(canvasContainer.clientHeight));
+		if (numberCanvas.width !== width || numberCanvas.height !== height) {
+			numberCanvas.width = width;
+			numberCanvas.height = height;
+		}
+		numberCtx = numberCanvas.getContext('2d');
+		numberCtx.reset();
+		drawTemplateColorNumbers(drawnTemplates);
 	}
 	resetContactInfo();
 	previousX = currentX;
@@ -235,43 +261,132 @@ function drawTemplate(template: template.Template, currentSeconds: number) {
 	return true;
 }
 
-function getContrastColor(color: string) {
-	const value = parseInt(color.slice(1), 16);
-	const red = (value >> 16) & 255;
-	const green = (value >> 8) & 255;
-	const blue = value & 255;
-	return (red * 299 + green * 587 + blue * 114) / 1000 >= 150 ? '#000000' : '#ffffff';
+function getContrastColor(r: number, g: number, b: number) {
+	return (r * 299 + g * 587 + b * 114) / 1000 >= 150 ? '#000000' : '#ffffff';
 }
 
-function drawTemplateNumber(template: template.Template, templateNumber: number) {
+function getNearestPaletteColor(paletteColors: palette.PaletteColor[], r: number, g: number, b: number) {
+	let nearest = paletteColors[0];
+	let nearestDistance = Number.POSITIVE_INFINITY;
+
+	for (const color of paletteColors) {
+		const red = color.r - r;
+		const green = color.g - g;
+		const blue = color.b - b;
+		const distance = red * red + green * green + blue * blue;
+
+		if (distance < nearestDistance) {
+			nearest = color;
+			nearestDistance = distance;
+		}
+	}
+
+	return nearest;
+}
+
+function renderTemplateNumberCanvas(
+	template: template.Template,
+	frameIndex: number,
+	scaleX: number,
+	scaleY: number,
+	paletteColors: palette.PaletteColor[],
+	paletteVersion: number,
+) {
 	const frameWidth = template.frameWidth ?? template.image.width;
 	const frameHeight = template.frameHeight ?? template.image.height;
-	if (frameWidth <= 0 || frameHeight <= 0) return;
+	if (frameWidth <= 0 || frameHeight <= 0) return null;
 
-	const label = templateNumber.toString();
-	const fontSize = Math.max(7, Math.min(12, Math.floor(Math.min(frameWidth, frameHeight) / 3)));
-	const paddingX = 2;
-	const paddingY = 1;
+	const cellSize = Math.min(scaleX, scaleY);
+	if (cellSize < 2.5) return null;
 
-	ctx.font = `bold ${fontSize}px sans-serif`;
-	ctx.textBaseline = 'top';
-	ctx.textAlign = 'left';
+	const cacheKey = `${frameIndex}:${paletteVersion}:${scaleX.toFixed(3)}:${scaleY.toFixed(3)}`;
+	const cached = numberCache.get(template);
+	if (cached?.key === cacheKey) return cached.canvas;
 
-	const width = Math.ceil(ctx.measureText(label).width) + paddingX * 2;
-	const height = fontSize + paddingY * 2;
-	const x = template.x + 1;
-	const y = template.y + 1;
-	const textColor = getContrastColor(template.color);
+	const numberImage = document.createElement('canvas');
+	numberImage.width = Math.max(1, Math.ceil(frameWidth * scaleX));
+	numberImage.height = Math.max(1, Math.ceil(frameHeight * scaleY));
+	const numberContext = numberImage.getContext('2d');
 
-	ctx.fillStyle = template.color;
-	ctx.fillRect(x, y, width, height);
+	const fontSize = Math.max(3, Math.min(16, cellSize * 0.8));
+	numberContext.font = `bold ${fontSize}px monospace`;
+	numberContext.textAlign = 'center';
+	numberContext.textBaseline = 'middle';
+	numberContext.lineJoin = 'round';
+	numberContext.lineWidth = Math.max(0.5, fontSize * 0.14);
+	numberContext.imageSmoothingEnabled = false;
 
-	ctx.strokeStyle = textColor;
-	ctx.lineWidth = 1;
-	ctx.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
+	const exactColors = new Map<number, { label: string; fill: string; stroke: string }>();
+	const nearestColors = new Map<number, { label: string; fill: string; stroke: string }>();
+	const toStyle = (color: palette.PaletteColor) => {
+		const fill = getContrastColor(color.r, color.g, color.b);
+		return {
+			label: color.label,
+			fill,
+			stroke: fill === '#000000' ? '#ffffff' : '#000000',
+		};
+	};
 
-	ctx.fillStyle = textColor;
-	ctx.fillText(label, x + paddingX, y + paddingY);
+	for (const color of paletteColors) {
+		exactColors.set((color.r << 16) | (color.g << 8) | color.b, toStyle(color));
+	}
+
+	const image = template.image;
+	const gridWidth = Math.max(1, Math.round(image.width / frameWidth));
+	const sourceX = (frameIndex % gridWidth) * frameWidth;
+	const sourceY = Math.floor(frameIndex / gridWidth) * frameHeight;
+
+	for (let y = 0; y < frameHeight; y++) {
+		const imageY = sourceY + y;
+		if (imageY >= image.height) continue;
+
+		for (let x = 0; x < frameWidth; x++) {
+			const imageX = sourceX + x;
+			if (imageX >= image.width) continue;
+
+			const index = (imageY * image.width + imageX) * 4;
+			if (image.data[index + 3] < 128) continue;
+
+			const red = image.data[index];
+			const green = image.data[index + 1];
+			const blue = image.data[index + 2];
+			const color = (red << 16) | (green << 8) | blue;
+
+			let style = exactColors.get(color);
+			if (!style) {
+				style = nearestColors.get(color);
+				if (!style) {
+					style = toStyle(getNearestPaletteColor(paletteColors, red, green, blue));
+					nearestColors.set(color, style);
+				}
+			}
+
+			numberContext.strokeStyle = style.stroke;
+			numberContext.fillStyle = style.fill;
+			numberContext.strokeText(style.label, (x + 0.5) * scaleX, (y + 0.5) * scaleY);
+			numberContext.fillText(style.label, (x + 0.5) * scaleX, (y + 0.5) * scaleY);
+		}
+	}
+
+	numberCache.set(template, { key: cacheKey, canvas: numberImage });
+	return numberImage;
+}
+
+function drawTemplateColorNumbers(templates: template.Template[]) {
+	const paletteColors = palette.getPalette();
+	if (paletteColors.length === 0) return;
+
+	const scaleX = numberCanvas.width / (selectedCanvas.width || 1);
+	const scaleY = numberCanvas.height / (selectedCanvas.height || 1);
+	const paletteVersion = palette.getPaletteVersion();
+
+	for (const template of templates) {
+		const frameIndex = template.currentFrame >= 0 ? template.currentFrame : 0;
+		const numbers = renderTemplateNumberCanvas(template, frameIndex, scaleX, scaleY, paletteColors, paletteVersion);
+		if (!numbers) continue;
+
+		numberCtx.drawImage(numbers, Math.round(template.x * scaleX), Math.round(template.y * scaleY));
+	}
 }
 
 let currentX = -1;
@@ -335,6 +450,8 @@ function resetContactInfo() {
 
 export function setTemplateNumbersEnabled(enabled: boolean) {
 	renderTemplateNumbers = enabled;
+	numberCanvas.style.display = enabled ? '' : 'none';
+	if (!enabled) numberCtx?.reset();
 }
 
 export function hideOverlay() {
