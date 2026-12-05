@@ -32,10 +32,10 @@ export const app = new Elysia()
 		[new AlreadyExistsError('EXAMPLE').message]: AlreadyExistsError,
 		[new KnownInternalServerError({}).message]: KnownInternalServerError
 	})
-	.onError(({ code, error }): { code: string } | { code: string, details: ValidationError | string } => {
+	.onError(({ code, error }): { code: string | number } | { code: string | number, details: ValidationError | string } => {
 		// Log errors by severity
 		// TODO: replace this with some log storage thing
-		if (['NOT_IMPLEMENTED', 'NOT_AUTHENTICATED', 'NOT_AUTHORIZED', 'BAD_REQUEST', 'RESOURCE_NOT_FOUND', 'ALREADY_EXISTS'].includes(code)) {
+		if (typeof code === 'string' && ['NOT_IMPLEMENTED', 'NOT_AUTHENTICATED', 'NOT_AUTHORIZED', 'BAD_REQUEST', 'RESOURCE_NOT_FOUND', 'ALREADY_EXISTS'].includes(code)) {
 			// User error
 			console.debug(error);
 		} else {
