@@ -16,6 +16,7 @@ let ctx: CanvasRenderingContext2D;
 
 let canvasBounds: DOMRect;
 let scaleFactor: number;
+let renderTemplateNumbers = false;
 
 canvasContainer.classList.add('charity-overlay-container');
 canvas.classList.add('charity-overlay');
@@ -140,6 +141,8 @@ function draw() {
 	const currentSeconds = Date.now() / 1000;
 
 	const seenList: Set<string> = new Set();
+	const templateLabels: { template: template.Template; number: number }[] = [];
+	let templateNumber = 0;
 	const traverseQueue = template.getInitialTraverseQueue();
 	while (traverseQueue.length > 0) {
 		traverseQueue[0].tree.forEach((value, key) => {
@@ -153,8 +156,11 @@ function draw() {
 			const templateJson = template.getTemplateCache().get(traverseQueue[0].url);
 			if (templateJson && templateJson.templates) {
 				for (const template of templateJson.templates) {
+					templateNumber++;
 					try {
-						drawTemplate(template, currentSeconds);
+						if (drawTemplate(template, currentSeconds)) {
+							templateLabels.push({ template, number: templateNumber });
+						}
 						updateContactInfo(template, currentSeconds);
 					} catch (e) {
 						console.error(e);
@@ -163,6 +169,10 @@ function draw() {
 			}
 		}
 		seenList.add(traverseQueue.shift().url);
+	}
+	if (renderTemplateNumbers) {
+		ctx.globalCompositeOperation = 'source-over';
+		for (const label of templateLabels) drawTemplateNumber(label.template, label.number);
 	}
 	resetContactInfo();
 	previousX = currentX;
@@ -184,12 +194,12 @@ function getCurrentFrameIndex(template: template.Template, currentSeconds: numbe
 
 function drawTemplate(template: template.Template, currentSeconds: number) {
 	if (!template.looping && currentSeconds > template.startTimestamp + template.secondsPerFrame * template.frameCount)
-		return;
-	if (!template.image) return;
+		return false;
+	if (!template.image) return false;
 
 	const frameIndex = getCurrentFrameIndex(template, currentSeconds);
 
-	if (template.image.width === 0 || template.image.height === 0) return;
+	if (template.image.width === 0 || template.image.height === 0) return false;
 	const gridWidth = Math.round(template.image.width / template.frameWidth ?? template.image.width);
 	const gridX = frameIndex % gridWidth;
 	const gridY = Math.floor(frameIndex / gridWidth);
@@ -206,6 +216,46 @@ function drawTemplate(template: template.Template, currentSeconds: number) {
 	);
 
 	template.currentFrame = frameIndex;
+	return true;
+}
+
+function getContrastColor(color: string) {
+	const value = parseInt(color.slice(1), 16);
+	const red = (value >> 16) & 255;
+	const green = (value >> 8) & 255;
+	const blue = value & 255;
+	return (red * 299 + green * 587 + blue * 114) / 1000 >= 150 ? '#000000' : '#ffffff';
+}
+
+function drawTemplateNumber(template: template.Template, templateNumber: number) {
+	const frameWidth = template.frameWidth ?? template.image.width;
+	const frameHeight = template.frameHeight ?? template.image.height;
+	if (frameWidth <= 0 || frameHeight <= 0) return;
+
+	const label = templateNumber.toString();
+	const fontSize = Math.max(7, Math.min(12, Math.floor(Math.min(frameWidth, frameHeight) / 3)));
+	const paddingX = 2;
+	const paddingY = 1;
+
+	ctx.font = `bold ${fontSize}px sans-serif`;
+	ctx.textBaseline = 'top';
+	ctx.textAlign = 'left';
+
+	const width = Math.ceil(ctx.measureText(label).width) + paddingX * 2;
+	const height = fontSize + paddingY * 2;
+	const x = template.x + 1;
+	const y = template.y + 1;
+	const textColor = getContrastColor(template.color);
+
+	ctx.fillStyle = template.color;
+	ctx.fillRect(x, y, width, height);
+
+	ctx.strokeStyle = textColor;
+	ctx.lineWidth = 1;
+	ctx.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
+
+	ctx.fillStyle = textColor;
+	ctx.fillText(label, x + paddingX, y + paddingY);
 }
 
 let currentX = -1;
@@ -263,6 +313,10 @@ function resetContactInfo() {
 	if (currentX === previousX && currentY === previousY) return;
 	if (currentContactInfoTemplate !== null) return;
 	setContactVisible(false);
+}
+
+export function setTemplateNumbersEnabled(enabled: boolean) {
+	renderTemplateNumbers = enabled;
 }
 
 export function hideOverlay() {

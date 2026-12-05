@@ -16,6 +16,7 @@ export type Template = {
 	priority: number;
 	bitmap: ImageBitmap;
 	image: ImageData;
+	color: string;
 	blinkingPeriodMillis: number;
 	currentFrame: number;
 };
@@ -30,7 +31,7 @@ const templateTree: TemplateTree = new Map();
 
 async function findTemplates() {
 	let sleep = 0;
-	while (true) {
+	for (;;) {
 		const scriptValue = await GM.getValue<string[] | string | null>('jsonTemplates', null);
 		if (scriptValue !== null) {
 			if (Array.isArray(scriptValue)) {
@@ -154,6 +155,7 @@ async function loadTemplateFromURL(jsonTemplate: string, templateTree: TemplateT
 				if (typeof json.templates[i].x !== 'number') return;
 				if (typeof json.templates[i].y !== 'number') return;
 				const bitmap = await getImageFromTemplateSources(json.templates[i].sources ?? []);
+				const image = getImageDataFromBitmap(bitmap);
 				json.templates[i] = {
 					faction: json.faction ?? parentName,
 					contact: json.contact ?? 'None',
@@ -173,7 +175,8 @@ async function loadTemplateFromURL(jsonTemplate: string, templateTree: TemplateT
 					looping: json.templates[i].looping ?? (json.templates[i].frameCount ?? 1) > 1,
 					currentFrame: -1,
 					bitmap: bitmap,
-					image: getImageDataFromBitmap(bitmap),
+					image,
+					color: getDominantColor(image),
 				};
 			}
 			templateCache.set(uniqueString, json);
@@ -214,6 +217,27 @@ function getImageDataFromBitmap(imageBitmap: ImageBitmap) {
 	const templateCtx = templateCanvas.getContext('2d');
 	templateCtx.drawImage(imageBitmap, 0, 0);
 	return templateCtx.getImageData(0, 0, templateCanvas.width, templateCanvas.height);
+}
+
+function getDominantColor(image: ImageData) {
+	const counts = new Map<number, number>();
+	let dominantColor = 0;
+	let dominantCount = 0;
+
+	for (let i = 0; i < image.data.length; i += 4) {
+		if (image.data[i + 3] < 128) continue;
+
+		const color = (image.data[i] << 16) | (image.data[i + 1] << 8) | image.data[i + 2];
+		const count = (counts.get(color) ?? 0) + 1;
+		counts.set(color, count);
+
+		if (count > dominantCount) {
+			dominantColor = color;
+			dominantCount = count;
+		}
+	}
+
+	return `#${dominantColor.toString(16).padStart(6, '0')}`;
 }
 
 export function getInitialTraverseQueue() {

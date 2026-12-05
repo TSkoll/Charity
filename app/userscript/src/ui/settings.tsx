@@ -32,6 +32,7 @@ export async function init() {
 	const [showOverlay, setShowOverlay] = createSignal((await GM.getValue('showOverlay', true)) as boolean);
 	const [dotSize, setDotSize] = createSignal((await GM.getValue('dotSize', 2)) as number);
 	const [contactInfo, setContactInfo] = createSignal((await GM.getValue('contactInfo', false)) as boolean);
+	const [templateNumbers, setTemplateNumbers] = createSignal((await GM.getValue('templateNumbers', false)) as boolean);
 	const [settingsIconEnabled, setSettingsIconEnabled] = createSignal(
 		(await GM.getValue('settingsIconEnabled', true)) as boolean,
 	);
@@ -119,6 +120,9 @@ export async function init() {
 		} else {
 			contact.closeContactPanel();
 		}
+	});
+	createEffect(() => {
+		canvas.setTemplateNumbersEnabled(templateNumbers());
 	});
 
 	await keybinds.init();
@@ -334,6 +338,18 @@ export async function init() {
 								onClick={() => {
 									setContactInfo(!contactInfo());
 									GM.setValue('contactInfo', contactInfo());
+								}}
+							/>
+						</div>
+						<div class='charity-panel-body-setting-header'>
+							<h2>Template Numbers</h2>
+							<input
+								type='checkbox'
+								class='charity-setting-toggle'
+								checked={templateNumbers()}
+								onClick={() => {
+									setTemplateNumbers(!templateNumbers());
+									GM.setValue('templateNumbers', templateNumbers());
 								}}
 							/>
 						</div>
