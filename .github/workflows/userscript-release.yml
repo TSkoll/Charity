@@ -1,10 +1,8 @@
 name: Userscript release
 on:
   push:
-    branches:
-      - main
-    paths:
-      - 'app/userscript/**'
+    tags:
+      - 'userscript@*'
   workflow_dispatch: {}
 
 permissions:
@@ -20,54 +18,65 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      # Fetch repo
+      # Fetch repo and tags for the changelog
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0 # This is required for the changelog
+          fetch-depth: 0
 
       - name: Fetch tags
         run: git fetch --tags --force
-
-      # If this isn't dispatched manually, check whether the version changed
-      - name: Check if userscript version changed
-        id: version_check
-        if: github.event_name == 'push'
-        run: |
-          current_version=$(jq -r .version app/userscript/package.json)
-          previous_version=$(git show "${{ github.event.before }}:app/userscript/package.json" 2>/dev/null | jq -r .version || true)
-
-          if [ "$current_version" != "$previous_version" ]; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          fi
 
       - name: Read package.json
         id: package
         run: echo "version=$(jq -r .version ./app/userscript/package.json)" >> "$GITHUB_OUTPUT"
 
+      - name: Determine release tag
+        id: release
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            tag="${GITHUB_REF_NAME}"
+            tag_version="${tag#userscript@}"
+
+            if [ "$tag_version" != "${{ steps.package.outputs.version }}" ]; then
+              echo "Tag $tag does not match package.json version ${{ steps.package.outputs.version }}" >&2
+              exit 1
+            fi
+          else
+            tag="userscript@${{ steps.package.outputs.version }}"
+          fi
+
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#userscript@}" >> "$GITHUB_OUTPUT"
+
       # Build the userscript
       - uses: oven-sh/setup-bun@v2
-        if: steps.version_check.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
         with:
           bun-version: latest
       - name: Install dependencies
-        if: steps.version_check.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
         run: bun install
       - name: Build userscript
-        if: steps.version_check.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
         working-directory: app/userscript
         run: bun run build:js
 
       # Generate the changelog
       - name: Generate changelog
-        if: steps.version_check.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
         run: |
-          previous_tag=$(git describe --tags --abbrev=0 --match "userscript@*" 2>/dev/null || true)
-          if [ -n "$previous_tag" ]; then
-            range="$previous_tag..HEAD"
+          release_tag='${{ steps.release.outputs.tag }}'
+
+          if git rev-parse -q --verify "refs/tags/${release_tag}" > /dev/null; then
+            previous_tag=$(git describe --tags --abbrev=0 --match "userscript@*" "${release_tag}^" 2>/dev/null || true)
+            if [ -n "$previous_tag" ]; then
+              range="${previous_tag}..${release_tag}"
+            else
+              range="${release_tag}"
+            fi
           else
-            range="HEAD"
+            previous_tag=$(git describe --tags --abbrev=0 --match "userscript@*" HEAD 2>/dev/null || true)
+            if [ -n "$previous_tag" ]; then
+              range="${previous_tag}..HEAD"
+            else
+              range="HEAD"
+            fi
           fi
 
           git log "$range" --oneline | grep "userscript:" > generated_changelog.txt || true
@@ -75,9 +84,8 @@ jobs:
             echo "Userscript update" > generated_changelog.txt
           fi
 
-      # Create the release
+      # Create or update the GitHub release for the pushed tag
       - name: Create GitHub release
-        if: steps.version_check.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           files: app/userscript/dist/CharityOverlay.user.js
@@ -87,5 +95,5 @@ jobs:
           draft: false
           prerelease: false
           make_latest: "true" # Intentionally a string
-          name: userscript@${{ steps.package.outputs.version }}
-          tag_name: userscript@${{ steps.package.outputs.version }}
+          name: userscript@${{ steps.release.outputs.version }}
+          tag_name: ${{ steps.release.outputs.tag }}
