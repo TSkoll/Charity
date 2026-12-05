@@ -51,9 +51,10 @@ jobs:
         if: steps.version_check.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
         with:
           bun-version: latest
+      # Native better-sqlite3 builds are not needed to build the userscript.
       - name: Install dependencies
         if: steps.version_check.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
-        run: bun install
+        run: bun install --ignore-scripts
       - name: Build userscript
         if: steps.version_check.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
         working-directory: app/userscript

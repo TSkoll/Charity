@@ -25,8 +25,9 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
+      # Native better-sqlite3 builds are not needed for CI checks.
       - name: Install dependencies
-        run: bun install
+        run: bun install --ignore-scripts
       # The website check is temporarily excluded because it depends on the
       # generated app/website/src/lib/pixelization module.
       - name: Run checks
