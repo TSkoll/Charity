@@ -12,8 +12,8 @@
 		"prepare": "husky",
 		"dev": "rollup -wc",
 		"clean": "del-cli dist",
-		"lint": "eslint --ext .ts,.tsx . && prettier --ignore-path .eslintignore --check --end-of-line auto .",
-		"lint:fix": "eslint --ext .ts,.tsx --fix . && prettier --ignore-path .eslintignore --write --end-of-line auto .",
+		"lint": "eslint --ext .ts,.tsx .",
+		"lint:fix": "eslint --ext .ts,.tsx --fix .",
 		"check": "bun run lint && bun run build:js",
 		"ci": "run-s lint:fix",
 		"build:js": "rollup -c",
@@ -41,20 +41,17 @@
 		"cross-env": "^7.0.3",
 		"del-cli": "^5.1.0",
 		"eslint": "^8.57.1",
-		"eslint-config-prettier": "^9.1.2",
 		"husky": "^9.1.7",
 		"lint-staged": "^15.5.2",
 		"postcss-calc": "^10.1.1",
 		"postcss-nested": "^6.2.0",
-		"prettier": "^3.10.2",
 		"rollup": "^4.70.0",
 		"rollup-plugin-userscript": "^0.3.7",
 		"unocss": "^0.58.9"
 	},
 	"lint-staged": {
 		"src/**": [
-			"eslint --fix",
-			"prettier --write"
+			"eslint --fix"
 		]
 	}
 }
