@@ -17,6 +17,7 @@
 // @match       https://sinder.pxls.world/*
 // @match       https://place.zevent.fr/*
 // @match       https://canvas.kyubae.com/*
+// @match       https://fast.ludwig.gg/place*
 // @run-at      document-idle
 // @connect     *
 // @allFrames   true
