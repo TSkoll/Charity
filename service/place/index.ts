@@ -22,8 +22,8 @@ const app = new Elysia()
 	)
 	.get('/api/canvas', () => Bun.file('./public/canvas.png'))
 	.get('/api/palette', () => getAvailablePalettes())
-	.get('/api/palette/:type', ({ params: { type }, error }) => {
-		if (!getAvailablePalettes().includes(type)) return error(404);
+	.get('/api/palette/:type', ({ params: { type }, status }) => {
+		if (!getAvailablePalettes().includes(type)) return status(404);
 		if (type === 'aco') return Bun.file('./public/palettes/place.aco');
 		if (type === 'ase') return Bun.file('./public/palettes/place.ase');
 		if (type === 'act') return Bun.file('./public/palettes/place.act');
@@ -45,7 +45,7 @@ const app = new Elysia()
 		if (type === 'gif') return Bun.file('./public/palettes/images/place.gif');
 		if (type === 'tiff') return Bun.file('./public/palettes/images/place.tiff');
 		if (type === 'avif') return Bun.file('./public/palettes/images/place.avif');
-		return error(404);
+		return status(404);
 	})
 	.listen(4545);
 

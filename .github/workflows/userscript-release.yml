@@ -1,45 +1,75 @@
 name: Userscript release
 on:
   push:
+    branches:
+      - main
     paths:
       - 'app/userscript/**'
   workflow_dispatch: {}
+
+permissions:
+  contents: write
+
 jobs:
-  check:
+  release:
     name: Userscript release
     runs-on: ubuntu-latest
     steps:
       # Fetch repo
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
-          fetch-depth: 0 # This is required for the auto-changelog
-      
-      # If this isn't dispatched manually, use version-check
-      - uses: EndBug/version-check@v2
+          fetch-depth: 0 # This is required for the changelog
+
+      - name: Fetch tags
+        run: git fetch --tags --force
+
+      # If this isn't dispatched manually, check whether the version changed
+      - name: Check if userscript version changed
         id: version_check
-        if: github.event_name != 'workflow_dispatch'
-        with:
-          diff-search: true # Check the diffs too, and not just commit messages
-          file-name: ./app/userscript/package.json
-      # Prepare package.json for reading the version
-      # We could get it from version_check, but in order to support workflow_dispatch (where version_check doesn't happen), we do it manually.
+        if: github.event_name == 'push'
+        run: |
+          current_version=$(jq -r .version app/userscript/package.json)
+          previous_version=$(git show "${{ github.event.before }}:app/userscript/package.json" 2>/dev/null | jq -r .version || true)
+
+          if [ "$current_version" != "$previous_version" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Read package.json
-        run: echo "PACKAGE_JSON=$(jq -c . < ./app/userscript/package.json)" >> $GITHUB_ENV
+        id: package
+        run: echo "version=$(jq -r .version ./app/userscript/package.json)" >> "$GITHUB_OUTPUT"
 
       # Build the userscript
-      - uses: oven-sh/setup-bun@v1
+      - uses: oven-sh/setup-bun@v2
+        if: steps.version_check.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
+        with:
+          bun-version: latest
       - name: Install dependencies
         if: steps.version_check.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
         run: bun install
       - name: Build userscript
         if: steps.version_check.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
-        run: cd app/userscript && bun run build
+        working-directory: app/userscript
+        run: bun run build:js
 
       # Generate the changelog
       - name: Generate changelog
         if: steps.version_check.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
-        run: git log $(git describe --tags --abbrev=0 --match "userscript@*")..HEAD --oneline | grep "userscript:" | tee generated_changelog.txt
-      
+        run: |
+          previous_tag=$(git describe --tags --abbrev=0 --match "userscript@*" 2>/dev/null || true)
+          if [ -n "$previous_tag" ]; then
+            range="$previous_tag..HEAD"
+          else
+            range="HEAD"
+          fi
+
+          git log "$range" --oneline | grep "userscript:" > generated_changelog.txt || true
+          if [ ! -s generated_changelog.txt ]; then
+            echo "Userscript update" > generated_changelog.txt
+          fi
+
       # Create the release
       - name: Create GitHub release
         if: steps.version_check.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
@@ -52,5 +82,5 @@ jobs:
           draft: false
           prerelease: false
           make_latest: "true" # Intentionally a string
-          name: userscript@${{ fromJson(env.PACKAGE_JSON).version }}
-          tag_name: userscript@${{ fromJson(env.PACKAGE_JSON).version }}
+          name: userscript@${{ steps.package.outputs.version }}
+          tag_name: userscript@${{ steps.package.outputs.version }}

@@ -12,7 +12,7 @@
   ],
   "scripts": {
     "workspace": "bun ./scripts/workspace.ts",
-    "check": "bun run workspace - check"
+    "check": "bun run --cwd app/userscript check && bun run --cwd service/waiter check && bun run --cwd service/place check"
   },
   "dependencies": {
     "glob": "^10.5.0"
