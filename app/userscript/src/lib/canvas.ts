@@ -10,6 +10,8 @@ const canvasContainer = document.createElement('div');
 let canvasElements: HTMLCanvasElement[] = [];
 let selectedCanvas: HTMLCanvasElement;
 const canvasObserver = new MutationObserver(updateOverlayStyles);
+const canvasResizeObserver =
+	typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => updateOverlayStyles());
 
 const canvas = document.createElement('canvas');
 let ctx: CanvasRenderingContext2D;
@@ -57,6 +59,8 @@ function selectBestCanvas(canvasElements: HTMLCanvasElement[]) {
 	if (selectionChanged) {
 		canvasObserver.disconnect();
 		canvasObserver.observe(selectedCanvas, { attributes: true });
+		canvasResizeObserver?.disconnect();
+		canvasResizeObserver?.observe(selectedCanvas);
 	}
 	updateOverlayStyles();
 }
@@ -64,15 +68,25 @@ function selectBestCanvas(canvasElements: HTMLCanvasElement[]) {
 function updateOverlayStyles() {
 	const computedStyle = getComputedStyle(selectedCanvas);
 	const selectedBounds = selectedCanvas.getBoundingClientRect();
-	canvasContainer.style.width = `${selectedCanvas.width}px`;
-	canvasContainer.style.height = `${selectedCanvas.height}px`;
+	const canvasWidth = selectedCanvas.width || 1;
+	const canvasHeight = selectedCanvas.height || 1;
+	canvasContainer.style.width = `${canvasWidth}px`;
+	canvasContainer.style.height = `${canvasHeight}px`;
 	canvasContainer.style.left =
 		computedStyle.left === 'auto' || computedStyle.left === '0px' ? '0px' : `${selectedBounds.x}px`;
 	canvasContainer.style.top =
 		computedStyle.top === 'auto' || computedStyle.top === '0px' ? '0px' : `${selectedBounds.y}px`;
 	canvasContainer.style.zIndex = computedStyle.zIndex;
-	canvasContainer.style.transform =
-		computedStyle.transform === 'none' ? 'none' : `scale(${selectedBounds.width / selectedCanvas.width})`;
+
+	// If the canvas is transformed directly, use its rendered size. Otherwise,
+	// scale to its CSS layout size. This keeps the overlay aligned when the
+	// canvas is resized by CSS or a transformed ancestor (e.g. pan/zoom).
+	const displayWidth =
+		computedStyle.transform === 'none'
+			? selectedCanvas.clientWidth || selectedBounds.width
+			: selectedBounds.width;
+	const scale = displayWidth / canvasWidth;
+	canvasContainer.style.transform = scale === 1 ? 'none' : `scale(${scale})`;
 }
 
 export async function updateOverlayCanvas(dotSize = 2) {
@@ -200,19 +214,21 @@ function drawTemplate(template: template.Template, currentSeconds: number) {
 	const frameIndex = getCurrentFrameIndex(template, currentSeconds);
 
 	if (template.image.width === 0 || template.image.height === 0) return false;
-	const gridWidth = Math.round(template.image.width / template.frameWidth ?? template.image.width);
+	const frameWidth = template.frameWidth ?? template.image.width;
+	const frameHeight = template.frameHeight ?? template.image.height;
+	const gridWidth = Math.max(1, Math.round(template.image.width / frameWidth));
 	const gridX = frameIndex % gridWidth;
 	const gridY = Math.floor(frameIndex / gridWidth);
 	ctx.drawImage(
 		template.bitmap,
-		gridX * template.frameWidth ?? template.image.width,
-		gridY * template.frameHeight ?? template.image.height,
-		template.frameWidth ?? template.image.width,
-		template.frameHeight ?? template.image.height,
+		gridX * frameWidth,
+		gridY * frameHeight,
+		frameWidth,
+		frameHeight,
 		template.x,
 		template.y,
-		template.frameWidth ?? template.image.width,
-		template.frameHeight ?? template.image.height,
+		frameWidth,
+		frameHeight,
 	);
 
 	template.currentFrame = frameIndex;
@@ -295,9 +311,11 @@ async function updateContactInfo(template: template.Template, currentSeconds: nu
 	const frameIndex = getCurrentFrameIndex(template, currentSeconds);
 
 	if (template.image.width === 0 || template.image.height === 0) return;
-	const gridWidth = Math.round(template.image.width / template.frameWidth ?? template.image.width);
-	const x = (frameIndex % gridWidth) * template.frameWidth + (currentX - x1);
-	const y = Math.floor(frameIndex / gridWidth) * template.frameHeight + (currentY - y1);
+	const frameWidth = template.frameWidth ?? template.image.width;
+	const frameHeight = template.frameHeight ?? template.image.height;
+	const gridWidth = Math.max(1, Math.round(template.image.width / frameWidth));
+	const x = (frameIndex % gridWidth) * frameWidth + (currentX - x1);
+	const y = Math.floor(frameIndex / gridWidth) * frameHeight + (currentY - y1);
 
 	const alpha = template.image.data[y * (template.image.width * 4) + x * 4 + 3];
 	if (alpha <= 127) return;
