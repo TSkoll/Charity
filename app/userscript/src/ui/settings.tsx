@@ -1,4 +1,4 @@
-import { Show, createEffect, createSignal } from 'solid-js';
+import { Index, Show, createEffect, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import * as shortcut from '@violentmonkey/shortcut';
 import { getPanel } from '@violentmonkey/ui';
@@ -6,6 +6,7 @@ import { getPanel } from '@violentmonkey/ui';
 import * as canvas from '../lib/canvas';
 import * as contact from '../ui/contact';
 import * as resources from '../lib/resources';
+import * as template from '../lib/template';
 import * as utils from '../lib/utils';
 import * as keybinds from './keybinds';
 
@@ -35,6 +36,72 @@ export async function init() {
 		(await GM.getValue('settingsIconEnabled', true)) as boolean,
 	);
 	const [checkForUpdates, setCheckForUpdates] = createSignal((await GM.getValue('checkForUpdates', true)) as boolean);
+	const [templateLinks, setTemplateLinks] = createSignal(template.getTemplates());
+
+	function getTemplateUrls(links: string[]) {
+		return [...new Set(links.map((link) => link.trim()).filter((link) => link.length > 0))];
+	}
+
+	function updateTemplateQueryParams(links: string[]) {
+		let targetWindow: Window = window;
+		try {
+			// Update the top-level URL when possible so the address bar stays in sync.
+			if (window.top && window.top.location.origin === window.location.origin) {
+				targetWindow = window.top;
+			}
+		} catch {
+			// Cross-origin parent: keep changes in the current frame.
+		}
+
+		const url = new URL(targetWindow.location.href);
+
+		url.searchParams.delete('charity');
+		for (const templateUrl of getTemplateUrls(links)) {
+			url.searchParams.append('charity', templateUrl);
+		}
+
+		// Drop template links from the hash as well so the settings list stays authoritative.
+		if (url.hash.length > 1) {
+			const hashParams = new URLSearchParams(url.hash.substring(1));
+			if (hashParams.has('charity')) {
+				hashParams.delete('charity');
+				url.hash = hashParams.toString();
+			}
+		}
+
+		try {
+			targetWindow.history.replaceState(targetWindow.history.state, '', url.toString());
+		} catch {
+			// Some embedded frames disallow history changes; the settings list still updates.
+		}
+	}
+
+	function applyTemplateLinks(nextLinks: string[], reload: boolean) {
+		setTemplateLinks(nextLinks);
+		updateTemplateQueryParams(nextLinks);
+
+		if (!reload) return;
+		const templateUrls = getTemplateUrls(nextLinks);
+		GM.setValue('jsonTemplates', templateUrls);
+		void template.setTemplates(templateUrls);
+	}
+
+	function updateTemplateLink(index: number, value: string, reload: boolean) {
+		const nextLinks = [...templateLinks()];
+		nextLinks[index] = value;
+		applyTemplateLinks(nextLinks, reload);
+	}
+
+	function addTemplateLink() {
+		applyTemplateLinks([...templateLinks(), ''], true);
+	}
+
+	function removeTemplateLink(index: number) {
+		applyTemplateLinks(
+			templateLinks().filter((_, linkIndex) => linkIndex !== index),
+			true,
+		);
+	}
 
 	createEffect(() => {
 		if (showOverlay()) {
@@ -112,6 +179,7 @@ export async function init() {
 	let settingsPanelOpen = false;
 	function openSettings() {
 		if (!settingsPanelOpen) {
+			setTemplateLinks(template.getTemplates());
 			settingsIcon.hide();
 			settingsPanel.show();
 			document.body.appendChild(settingsPanel.host);
@@ -191,6 +259,43 @@ export async function init() {
 							<img src={keyboardIconResource} />
 							Keybinds...
 						</button>
+						<div class='charity-panel-body-setting-header'>
+							<h2>Templates</h2>
+						</div>
+						<div class='charity-template-list'>
+							<Index each={templateLinks()}>
+								{(templateLink, index) => (
+									<div class='charity-template-list-item'>
+										<input
+											class='charity-template-input'
+											type='text'
+											spellcheck={false}
+											placeholder='https://example.com/template.json'
+											value={templateLink()}
+											onInput={(e) => updateTemplateLink(index, e.currentTarget.value, false)}
+											onChange={(e) => updateTemplateLink(index, e.currentTarget.value, true)}
+											onKeyDown={(e) => {
+												if (e.key === 'Enter') e.currentTarget.blur();
+											}}
+										/>
+										<button
+											class='charity-setting-keybind charity-template-remove'
+											type='button'
+											title='Remove template'
+											onClick={() => removeTemplateLink(index)}
+										>
+											×
+										</button>
+									</div>
+								)}
+							</Index>
+							<Show when={templateLinks().length === 0}>
+								<p class='charity-panel-text charity-template-empty'>No templates added yet.</p>
+							</Show>
+							<button class='charity-setting-button' type='button' onClick={addTemplateLink}>
+								+ Add Template
+							</button>
+						</div>
 						<div class='charity-panel-body-setting-header'>
 							<h2>Show Overlay</h2>
 							<input
@@ -309,6 +414,15 @@ export async function init() {
 
 	document.documentElement.addEventListener('keydown', (e: KeyboardEvent) => {
 		if (!e.key || ['ctrl', 'control', 'shift', 'alt', 'meta', 'cmd'].includes(e.key.toLowerCase())) return;
+		const target = e.target;
+		if (
+			target instanceof HTMLInputElement ||
+			target instanceof HTMLTextAreaElement ||
+			target instanceof HTMLSelectElement ||
+			(target instanceof HTMLElement && target.isContentEditable)
+		) {
+			return;
+		}
 		const shortcutKey = shortcut
 			.buildKey({
 				base: e.key,

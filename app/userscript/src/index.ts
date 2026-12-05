@@ -19,7 +19,8 @@ if (utils.asyncAddStyleSupport()) {
 	if (!utils.windowIsEmbedded()) {
 		GM.deleteValue('openSettings');
 		GM.deleteValue('canvasFound');
-		GM.setValue('jsonTemplate', utils.findJSONTemplateInURL(window.location) ?? '');
+		GM.deleteValue('jsonTemplate');
+		GM.setValue('jsonTemplates', utils.findJSONTemplatesInURL(window.location));
 	}
 
 	await canvas.init();

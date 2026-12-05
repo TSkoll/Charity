@@ -22,31 +22,101 @@ export type Template = {
 
 type TemplateTree = Map<string, TemplateTree>;
 
-let jsonTemplate: string;
+let jsonTemplates: string[] = [];
 
 const alreadyLoaded: string[] = [];
 const templateCache: Map<string, any> = new Map();
 const templateTree: TemplateTree = new Map();
 
-async function findTemplate() {
+async function findTemplates() {
 	let sleep = 0;
-	while (jsonTemplate === undefined) {
-		const scriptValue = await GM.getValue('jsonTemplate', null);
-		if (scriptValue === null) {
-			await utils.sleep(1000 * sleep);
-			sleep++;
-		} else {
-			jsonTemplate = scriptValue;
+	while (true) {
+		const scriptValue = await GM.getValue<string[] | string | null>('jsonTemplates', null);
+		if (scriptValue !== null) {
+			if (Array.isArray(scriptValue)) {
+				jsonTemplates = normalizeTemplates(
+					scriptValue.filter((template): template is string => typeof template === 'string'),
+				);
+			} else if (typeof scriptValue === 'string' && scriptValue.length > 0) {
+				// Backwards compatibility with the old single-template value.
+				jsonTemplates = normalizeTemplates([scriptValue]);
+			}
 			break;
 		}
+
+		// Backwards compatibility with the old single-template key.
+		const legacyValue = await GM.getValue<string | null>('jsonTemplate', null);
+		if (legacyValue !== null) {
+			if (typeof legacyValue === 'string' && legacyValue.length > 0) {
+				jsonTemplates = normalizeTemplates([legacyValue]);
+			}
+			await GM.deleteValue('jsonTemplate');
+			break;
+		}
+
+		await utils.sleep(1000 * sleep);
+		sleep++;
 	}
-	await GM.deleteValue('jsonTemplate');
+}
+
+function normalizeTemplates(templates: string[]) {
+	return [...new Set(templates.map((template) => template.trim()).filter((template) => template.length > 0))];
+}
+
+function templatesEqual(a: string[], b: string[]) {
+	return a.length === b.length && a.every((template, index) => template === b[index]);
+}
+
+function handleStoredTemplates(value: unknown) {
+	if (!Array.isArray(value)) return;
+
+	const nextTemplates = normalizeTemplates(
+		value.filter((template): template is string => typeof template === 'string'),
+	);
+	if (templatesEqual(nextTemplates, jsonTemplates)) return;
+	void setTemplates(nextTemplates);
+}
+
+async function loadTemplates(templates: string[]) {
+	await Promise.all(
+		templates.map(async (jsonTemplate) => {
+			const uniqueString = utils.getUniqueString(jsonTemplate);
+			if (uniqueString === null) return;
+
+			if (!templateTree.has(uniqueString)) templateTree.set(uniqueString, new Map());
+			if (alreadyLoaded.includes(uniqueString)) return;
+
+			await loadTemplateFromURL(jsonTemplate, templateTree.get(uniqueString)!);
+		}),
+	);
 }
 
 export async function init() {
-	await findTemplate();
-	templateTree.set(utils.getUniqueString(jsonTemplate), new Map());
-	loadTemplateFromURL(jsonTemplate, templateTree.get(jsonTemplate));
+	await findTemplates();
+	void loadTemplates(jsonTemplates);
+
+	if (utils.valueChangeListenerSupport()) {
+		GM.addValueChangeListener<string[] | null>('jsonTemplates', (_key, _oldValue, newValue, remote) => {
+			if (remote) return;
+			handleStoredTemplates(newValue);
+		});
+
+		// Close the gap between reading the initial value and registering the listener.
+		void GM.getValue<string[] | null>('jsonTemplates', null).then(handleStoredTemplates);
+	} else {
+		setInterval(async () => {
+			handleStoredTemplates(await GM.getValue<string[] | null>('jsonTemplates', null));
+		}, 1000);
+	}
+}
+
+export function getTemplates() {
+	return [...jsonTemplates];
+}
+
+export function setTemplates(templates: string[]) {
+	jsonTemplates = normalizeTemplates(templates);
+	return loadTemplates(jsonTemplates);
 }
 
 async function loadTemplateFromURL(jsonTemplate: string, templateTree: TemplateTree, parentName: string = 'Unknown') {
@@ -147,15 +217,19 @@ function getImageDataFromBitmap(imageBitmap: ImageBitmap) {
 }
 
 export function getInitialTraverseQueue() {
-	if (!jsonTemplate) return [];
-	const jsonTemplateTree = templateTree.get(utils.getUniqueString(jsonTemplate));
-	if (!jsonTemplateTree) return [];
-	return [
-		{
-			url: utils.getUniqueString(jsonTemplate),
-			tree: templateTree.get(utils.getUniqueString(jsonTemplate)),
-		},
-	];
+	const initialQueue: { url: string; tree: TemplateTree }[] = [];
+	const queued: Set<string> = new Set();
+	for (const jsonTemplate of jsonTemplates) {
+		const uniqueString = utils.getUniqueString(jsonTemplate);
+		if (uniqueString === null || queued.has(uniqueString)) continue;
+
+		const tree = templateTree.get(uniqueString);
+		if (tree === undefined) continue;
+
+		queued.add(uniqueString);
+		initialQueue.push({ url: uniqueString, tree });
+	}
+	return initialQueue;
 }
 
 export function getTemplateCache() {

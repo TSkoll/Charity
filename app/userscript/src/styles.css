@@ -145,6 +145,40 @@
 	@apply whitespace-nowrap;
 }
 
+.charity-template-list {
+	@apply w-full max-w-[500px];
+	@apply flex flex-col gap-[8px];
+	@apply mt-[5px];
+}
+
+.charity-template-list-item {
+	@apply w-full;
+	@apply flex items-stretch gap-[8px];
+}
+
+.charity-template-input {
+	@apply flex-grow min-w-0;
+	@apply text-black text-[14px] leading-[20px] font-sans font-semibold;
+	@apply bg-white;
+	@apply border-3 border-solid border-black box-border rounded-none;
+	@apply p-y-[9px] p-x-[13px];
+	@apply shadow-none focus:outline-none;
+}
+
+.charity-template-input::placeholder {
+	@apply text-gray-500;
+}
+
+.charity-template-remove {
+	@apply min-w-[44px] min-h-[44px];
+	@apply text-[24px] leading-[24px];
+}
+
+.charity-template-empty {
+	@apply self-start;
+	@apply m-0;
+}
+
 .charity-setting-button {
 	@apply w-full h-auto;
 	@apply text-black text-[14px] leading-[20px] font-sans font-semibold;

@@ -22,13 +22,19 @@ export function negativeSafeModulo(a: number, b: number): number {
 	return ((a % b) + b) % b;
 }
 
-function findJSONTemplateInParams(urlString: string): string | null {
+function findJSONTemplatesInParams(urlString: string): string[] {
 	const urlSearchParams = new URLSearchParams(urlString);
-	return urlSearchParams.get('charity');
+	return urlSearchParams.getAll('charity').filter((template) => template.length > 0);
 }
 
-export function findJSONTemplateInURL(url: URL | Location): string | null {
-	return findJSONTemplateInParams(url.hash.substring(1)) || findJSONTemplateInParams(url.search.substring(1));
+export function findJSONTemplatesInURL(url: URL | Location): string[] {
+	// Support multiple templates by allowing the `charity` parameter to be repeated.
+	return [
+		...new Set([
+			...findJSONTemplatesInParams(url.hash.substring(1)),
+			...findJSONTemplatesInParams(url.search.substring(1)),
+		]),
+	];
 }
 
 export function findElementOfType<T>(element: Element | ShadowRoot, type: new () => T): T[] {
